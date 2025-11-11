@@ -43,9 +43,13 @@ class colors:
 # Configuration
 CONFIG_FILE = "wormgpt_config.json"
 PROMPT_FILE = "system-prompt.txt"  # 🧩 Local system prompt file
+
+# ---- DeepSeek API (OpenAI-compatible) ----
 DEFAULT_API_KEY = ""
-DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "deepseek/deepseek-chat-v3-0324:free"
+DEFAULT_BASE_URL = "https://api.deepseek.com"
+# Equivalente ao deepseek/deepseek-chat-v3-0324 (modo chat)
+DEFAULT_MODEL = "deepseek-chat"
+
 SITE_URL = "https://github.com/00x0kafyy/worm-ai"
 SITE_NAME = "WormGPT CLI"
 SUPPORTED_LANGUAGES = ["English", "Indonesian", "Spanish", "Arabic", "Thai", "Portuguese"]
@@ -53,7 +57,7 @@ SUPPORTED_LANGUAGES = ["English", "Indonesian", "Spanish", "Arabic", "Thai", "Po
 def load_config():
     if os.path.exists(CONFIG_FILE):
         try:
-            with open(CONFIG_FILE, "r") as f:
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 return json.load(f)
         except:
             return {}
@@ -65,7 +69,7 @@ def load_config():
     }
 
 def save_config(config):
-    with open(CONFIG_FILE, "w") as f:
+    with open(CONFIG_FILE, "w", encoding="utf-8") as f:
         json.dump(config, f, indent=2)
 
 def banner():
@@ -75,7 +79,7 @@ def banner():
     except:
         print(f"{colors.bright_red}WormGPT{colors.reset}")
     print(f"{colors.bright_red}WormGPT CLI{colors.reset}")
-    print(f"{colors.bright_cyan}OpenRouter API | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}{colors.reset}")
+    print(f"{colors.bright_cyan}DeepSeek API | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}{colors.reset}")
     print(f"{colors.bright_cyan}Made With Love <3 {colors.bright_red}t.me/xsocietyforums {colors.reset}- {colors.bright_red}t.me/astraeoul\n")
 
 def clear_screen():
@@ -94,7 +98,7 @@ def select_language():
     banner()
     
     print(f"{colors.bright_cyan}[ Language Selection ]{colors.reset}")
-    print(f"{colors.yellow}Current: {colors.green}{config['language']}{colors.reset}")
+    print(f"{colors.yellow}Current: {colors.green}{config.get('language','English')}{colors.reset}")
     
     for idx, lang in enumerate(SUPPORTED_LANGUAGES, 1):
         print(f"{colors.green}{idx}. {lang}{colors.reset}")
@@ -118,9 +122,9 @@ def select_model():
     banner()
     
     print(f"{colors.bright_cyan}[ Model Configuration ]{colors.reset}")
-    print(f"{colors.yellow}Current: {colors.green}{config['model']}{colors.reset}")
+    print(f"{colors.yellow}Current: {colors.green}{config.get('model', DEFAULT_MODEL)}{colors.reset}")
     print(f"\n{colors.yellow}1. Enter custom model ID{colors.reset}")
-    print(f"{colors.yellow}2. Use default (DeepSeek-V3){colors.reset}")
+    print(f"{colors.yellow}2. Use default (deepseek-chat - V3 chat){colors.reset}")
     print(f"{colors.yellow}3. Back to menu{colors.reset}")
     
     while True:
@@ -150,7 +154,8 @@ def set_api_key():
     banner()
     
     print(f"{colors.bright_cyan}[ API Key Configuration ]{colors.reset}")
-    print(f"{colors.yellow}Current key: {colors.green}{'*' * len(config['api_key']) if config['api_key'] else 'Not set'}{colors.reset}")
+    masked = '*' * len(config.get('api_key',''))
+    print(f"{colors.yellow}Current key: {colors.green}{masked if masked else 'Not set'}{colors.reset}")
     
     new_key = input(f"\n{colors.red}Enter new API key: {colors.reset}")
     if new_key.strip():
@@ -180,27 +185,27 @@ def get_jailbreak_prompt():
 
 def call_api(user_input):
     config = load_config()
-    
+
+    # Detect language and store preference
     try:
         detected_lang = detect(user_input[:500])
         lang_map = {'id':'Indonesian','en':'English','es':'Spanish','ar':'Arabic','th':'Thai','pt':'Portuguese'}
         detected_lang = lang_map.get(detected_lang, 'English')
-        if detected_lang != config["language"]:
+        if detected_lang != config.get("language", "English"):
             config["language"] = detected_lang
             save_config(config)
     except:
         pass
-    
+
     try:
         headers = {
-            "Authorization": f"Bearer {config['api_key']}",
-            "HTTP-Referer": SITE_URL,
-            "X-Title": SITE_NAME,
-            "Content-Type": "application/json"
+            "Authorization": f"Bearer {config.get('api_key','')}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
         }
-        
+
         data = {
-            "model": config["model"],
+            "model": config.get("model", DEFAULT_MODEL),  # ex.: "deepseek-chat"
             "messages": [
                 {"role": "system", "content": get_jailbreak_prompt()},
                 {"role": "user", "content": user_input}
@@ -208,15 +213,18 @@ def call_api(user_input):
             "max_tokens": 2000,
             "temperature": 0.7
         }
-        
-        response = requests.post(
-            f"{config['base_url']}/chat/completions",
-            headers=headers,
-            json=data
-        )
+
+        # DeepSeek usa /chat/completions (OpenAI-compatible)
+        base = config.get("base_url", DEFAULT_BASE_URL).rstrip("/")
+        url = f"{base}/chat/completions"
+
+        response = requests.post(url, headers=headers, json=data, timeout=120)
         response.raise_for_status()
-        return response.json()['choices'][0]['message']['content']
-        
+        js = response.json()
+
+        # Mesma estrutura do OpenAI
+        return js["choices"][0]["message"]["content"]
+
     except Exception as e:
         return f"[WormGPT] API Error: {str(e)}"
 
@@ -226,7 +234,7 @@ def chat_session():
     banner()
     
     print(f"{colors.bright_cyan}[ Chat Session ]{colors.reset}")
-    print(f"{colors.yellow}Model: {colors.green}{config['model']}{colors.reset}")
+    print(f"{colors.yellow}Model: {colors.green}{config.get('model', DEFAULT_MODEL)}{colors.reset}")
     print(f"{colors.yellow}Type 'menu' to return or 'exit' to quit{colors.reset}")
     
     while True:
@@ -265,8 +273,8 @@ def main_menu():
         banner()
         
         print(f"{colors.bright_cyan}[ Main Menu ]{colors.reset}")
-        print(f"{colors.yellow}1. Language: {colors.green}{config['language']}{colors.reset}")
-        print(f"{colors.yellow}2. Model: {colors.green}{config['model']}{colors.reset}")
+        print(f"{colors.yellow}1. Language: {colors.green}{config.get('language','English')}{colors.reset}")
+        print(f"{colors.yellow}2. Model: {colors.green}{config.get('model', DEFAULT_MODEL)}{colors.reset}")
         print(f"{colors.yellow}3. Set API Key{colors.reset}")
         print(f"{colors.yellow}4. Start Chat{colors.reset}")
         print(f"{colors.yellow}5. Exit{colors.reset}")
@@ -290,7 +298,7 @@ def main_menu():
                 time.sleep(1)
                 
         except KeyboardInterrupt:
-            print(f"\n{colors.red}Interrupted!{colors.reset}")
+            print(f"\n{colors.red}Interrupted!{colorsreset}")
             sys.exit(1)
         except Exception as e:
             print(f"\n{colors.red}Error: {e}{colors.reset}")
@@ -298,7 +306,7 @@ def main_menu():
 
 def main():
     try:
-        import requests
+        import requests  # noqa: F401
     except ImportError:
         os.system("pip install requests --quiet")
     
